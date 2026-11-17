@@ -124,10 +124,12 @@ ones -- so that the distance has something to find:
    long1   0.0410  0.0542  0.0000  0.0000
    long2   0.0430  0.0509  0.0000  0.0000
 
-Two donors of the same kind are at distance 0 and two of different kinds are 0.041 to 0.054 apart.
-Exact zeros within a group are the right answer rather than a rounding artefact: the unbiased
-estimator removes the self-similarity term analytically, so for two samples drawn from the *same*
-distribution its estimate is zero up to noise, and a small negative estimate is clamped to zero.
+In this example, within-group estimates are reported as zero, while between-group
+estimates range from 0.041 to 0.054. The unbiased estimator removes the self-similarity
+term analytically from squared MMD. Under the null of identical distributions,
+the squared estimator fluctuates around zero. This API clamps negative estimates
+to zero before taking the square root. A reported zero does not establish identical
+distributions.
 
 .. important::
 

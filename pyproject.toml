@@ -99,6 +99,7 @@ exclude = [
   # Working notes: internal by design (cluster paths, private dataset names, cohort detail).
   # .gitignore is what actually keeps them out -- hatchling builds from the VCS file list -- and
   # these are the second line, for a tree where an untracked copy is sitting on disk.
+  "data/signature_reference_studies.tsv",
   "SOURCES.md",
   "CLAUDE.md",
   "TODO.md",

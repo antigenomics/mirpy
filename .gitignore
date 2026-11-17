@@ -2,6 +2,8 @@
 tmp/
 
 ## Data
+# Retired study-provenance export; analysis metadata does not belong in the library.
+/data/signature_reference_studies.tsv
 airr_benchmark/
 data_dump/
 examples/.data/

@@ -1,7 +1,7 @@
 """Exercise the installed Windows wheel through batched receptor embedding and PCA."""
 import subprocess
 
-import mir
+import mir  # noqa: F401 — establish runtime limits before numerical libraries
 import numpy as np
 import polars as pl
 from mir.embedding.tcremp import TCREmp

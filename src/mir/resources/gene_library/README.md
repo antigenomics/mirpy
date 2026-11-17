@@ -9,7 +9,8 @@ Gene segment library files and generation scripts for the `mir` package.
 | `olga_gene_library.txt` | V/D/J alleles from OLGA default models — generated, do not edit by hand |
 | `imgt_gene_library.txt` | V/D/J alleles fetched from IMGT V-QUEST — generated, requires network |
 | `build_gene_library.log` | Append-only build log with timestamps, commit hashes, allele counts, and consistency reports |
-| `olga/` | Local OLGA model copies (full set, includes human TRG/TRD not in the package) |
+| `region_annotations.txt` | Arda-derived amino-acid regions used to build germline distances |
+| `build_region_annotations.py` | Offline builder for the region annotations |
 | `build_gene_library.py` | Script that generates the two libraries and the consistency log |
 
 ## Column schema
@@ -17,7 +18,7 @@ Gene segment library files and generation scripts for the `mir` package.
 Both generated files are tab-separated with a header row:
 
 ```
-species   locus   gene   allele   sequence
+species   locus   gene   allele   sequence   functionality
 ```
 
 | Column | Values | Example |
@@ -27,10 +28,12 @@ species   locus   gene   allele   sequence
 | `gene` | `V`, `D`, `J` | `V` |
 | `allele` | Full IMGT allele name | `TRBV3-1*02` |
 | `sequence` | Nucleotide sequence (uppercase, no gaps) | `GACACAG…` |
+| `functionality` | Functional, open reading frame, or pseudogene | `F`, `ORF`, `P` |
 
-Using OLGA as the primary source ensures that allele names and sequences are
-**consistent between Pgen probability generation and the segment library** used
-in `mir`. The IMGT library provides a broader, network-fresh reference.
+The OLGA and IMGT files are retained reference tables. Runtime germline distances
+use the arda-native allele namespace and baked matrices in `germline_dist/`;
+`region_annotations.txt` records the arda-derived regions. Regenerating the OLGA
+or IMGT tables alone does not update those matrices.
 
 ## Script functions
 
@@ -75,5 +78,5 @@ all others for V and J only.
 ## Running the tests
 
 ```bash
-pytest tests/test_gene_library.py -v
+.venv/bin/python -m pytest tests/test_germline.py -q
 ```
