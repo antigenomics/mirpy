@@ -305,9 +305,9 @@ class RepertoireSpace:
     meta: dict
     _naive: dict = field(default_factory=dict, repr=False, compare=False)  # naive_reference cache
 
-    def transform_clonotypes(self, df: pl.DataFrame) -> np.ndarray:
+    def transform_clonotypes(self, df: pl.DataFrame, *, threads: int = 0) -> np.ndarray:
         """Project a clonotype frame into the shared PCA coordinate system."""
-        return self.clono.transform(df)
+        return self.clono.transform(df, threads=threads)
 
     def sample_cloud(self, df: pl.DataFrame, *, weight: str = "log2p1"):
         """A sample as ``(Z, w)``: PCA-coord clonotypes ``Z`` and normalized weights ``w=g(a)/Σg``.
@@ -409,12 +409,14 @@ def fit_repertoire_space(
     else:
         fit_frame = cohort_df
     chunk = max(1, (32 * 1024**2) // (12 * model.n_features))
-    batches = ((slice(start, start + chunk), fit_frame.slice(start, chunk))
-               for start in range(0, fit_frame.height, chunk))
-    clono = _fit_repertoire_coordinates(model, fit_frame.height, batches, n_components=n_components,
+    rows = fit_frame.height
+    batches = ((slice(i * chunk, (i + 1) * chunk), part)
+               for i, part in enumerate(fit_frame.iter_slices(chunk)))
+    del fit_frame
+    clono = _fit_repertoire_coordinates(model, rows, batches, n_components=n_components,
                                        space=space, seed=seed, threads=threads)
     return _finish_repertoire_space(clono, n_rff=n_rff, n_rff_second=n_rff_second,
-                                   n_eigs=n_eigs, length_scale=length_scale, seed=seed)
+                                   n_eigs=n_eigs, length_scale=length_scale, seed=seed, threads=threads)
 
 
 _SCALER_SCRATCH_BYTES = 128 * 1024**2
@@ -468,7 +470,7 @@ def _fit_repertoire_coordinates(model, rows, batches, *, n_components=None, spac
 
 
 def _finish_repertoire_space(clono, *, n_rff=2048, n_rff_second=128,
-                             n_eigs=None, length_scale=None, seed=0):
+                             n_eigs=None, length_scale=None, seed=0, threads=0):
     """Calibrate the fitted basis after the caller releases its fitting matrix."""
     from mir.ml.bundle import prototype_hash
 
@@ -476,7 +478,7 @@ def _finish_repertoire_space(clono, *, n_rff=2048, n_rff_second=128,
         raise ValueError(f"n_eigs must be in (0, n_rff_second={n_rff_second}], got {n_eigs}")
     model, space, k = clono.model, clono.space, clono.pca.n_components_
     if length_scale is None:
-        length_scale = calibrate_radius(clono, seed=seed)
+        length_scale = calibrate_radius(clono, seed=seed, threads=threads)
     rff = _make_rff(k, n_rff, length_scale, seed)
     rff2 = _make_rff(k, n_rff_second, length_scale, seed + 1) if n_rff_second else None
 
@@ -601,6 +603,7 @@ def sample_embedding(
     blocks: tuple[str, ...] = ("mean", "diversity", "second"),
     coverage: float | None = None,
     missing_mass: str = "none",
+    threads: int = 0,
 ) -> SampleEmbedding:
     """Embed one repertoire into ``Φ(S)`` (mean ‖ diversity ‖ second).
 
@@ -617,6 +620,7 @@ def sample_embedding(
         missing_mass: Estimator for the mass of the never-drawn clonotypes (:func:`missing_mass`):
             ``"none"`` (default — a complete probability measure, ``mass=1``, **bit-identical** to
             pre-3.8 output), ``"turing"`` or ``"chao"``. Only ``.mass`` changes; the blocks do not.
+        threads: Numerical CPU budget for clonotype projection.
 
     Returns:
         A :class:`SampleEmbedding`; ``.vector`` is the concatenated fixed-width tensor.
@@ -639,7 +643,7 @@ def sample_embedding(
         chunk = max(1, min(_RFF_BLOCK, (32 * 1024**2) // width))
         for start in range(0, sample_df.height, chunk):
             end = min(start + chunk, sample_df.height)
-            Z = space.transform_clonotypes(sample_df.slice(start, end - start))
+            Z = space.transform_clonotypes(sample_df.slice(start, end - start), threads=threads)
             if mean is not None:
                 mean += _weighted_rff_mean(space.rff, Z, w[start:end])
             if second:
