@@ -124,10 +124,12 @@ ones -- so that the distance has something to find:
    long1   0.0410  0.0542  0.0000  0.0000
    long2   0.0430  0.0509  0.0000  0.0000
 
-Two donors of the same kind are at distance 0 and two of different kinds are 0.041 to 0.054 apart.
-Exact zeros within a group are the right answer rather than a rounding artefact: the unbiased
-estimator removes the self-similarity term analytically, so for two samples drawn from the *same*
-distribution its estimate is zero up to noise, and a small negative estimate is clamped to zero.
+In this example, within-group estimates are reported as zero, while between-group
+estimates range from 0.041 to 0.054. The unbiased estimator removes the self-similarity
+term analytically from squared MMD. Under the null of identical distributions,
+the squared estimator fluctuates around zero. This API clamps negative estimates
+to zero before taking the square root. A reported zero does not establish identical
+distributions.
 
 .. important::
 
@@ -150,8 +152,8 @@ Step 5 -- the same thing from the shell
    mir embed clonotypes cohort/*.tsv.gz -o clonotypes.tsv
 
    # one RFF embedding row per sample; sample PCA is optional
-   mir embed repertoires cohort/*.tsv.gz --save-basis basis -o sample_embeddings.tsv --threads 1
-   mir embed repertoires held_out/*.tsv.gz --basis basis -o held_out_embeddings.tsv --threads 1
+   mir embed repertoires cohort/*.tsv.gz --save-basis basis -o sample_embeddings.tsv
+   mir embed repertoires held_out/*.tsv.gz --basis basis -o held_out_embeddings.tsv
    mir pca sample_embeddings.tsv --fit rotation.npz -o sample_pcs.tsv
    mir pca held_out_embeddings.tsv --rotation rotation.npz -o held_out_pcs.tsv
 

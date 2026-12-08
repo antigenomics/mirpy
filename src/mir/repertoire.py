@@ -305,9 +305,9 @@ class RepertoireSpace:
     meta: dict
     _naive: dict = field(default_factory=dict, repr=False, compare=False)  # naive_reference cache
 
-    def transform_clonotypes(self, df: pl.DataFrame) -> np.ndarray:
+    def transform_clonotypes(self, df: pl.DataFrame, *, threads: int = 0) -> np.ndarray:
         """Project a clonotype frame into the shared PCA coordinate system."""
-        return self.clono.transform(df)
+        return self.clono.transform(df, threads=threads)
 
     def sample_cloud(self, df: pl.DataFrame, *, weight: str = "log2p1"):
         """A sample as ``(Z, w)``: PCA-coord clonotypes ``Z`` and normalized weights ``w=g(a)/Σg``.
@@ -394,7 +394,7 @@ def fit_repertoire_space(
         space: ``"full"`` (V+J+junction) or ``"junction"`` (CDR3 sub-block only).
         pca_fit_cap: Fit the scaler + PCA on at most this many randomly-sampled pooled rows.
         seed: RNG seed (PCA solver + RFF draws).
-        threads: Numerical CPU budget; 0 inherits a caller phase or selects up to 16 cores.
+        threads: Numerical CPU budget; 0 inherits a caller phase or selects allocated physical cores.
 
     Returns:
         A :class:`RepertoireSpace` ready for :func:`sample_embedding`.
@@ -408,35 +408,55 @@ def fit_repertoire_space(
         fit_frame = cohort_df[rows]
     else:
         fit_frame = cohort_df
-    # One selected fit matrix; native embedding temporaries are bounded by bytes.
-    width = model.n_features if space == "full" else model.n_prototypes
-    from vdjtools.cores import require_memory
-    require_memory(8 * fit_frame.height * width + 16 * width**2, "shared clonotype PCA fit")
-    X_fit = np.empty((fit_frame.height, width), dtype=np.float32)
     chunk = max(1, (32 * 1024**2) // (12 * model.n_features))
-    for start in range(0, fit_frame.height, chunk):
-        X_fit[start:start + chunk] = _embed(model, fit_frame.slice(start, chunk), space)
+    rows = fit_frame.height
+    batches = ((slice(i * chunk, (i + 1) * chunk), part)
+               for i, part in enumerate(fit_frame.iter_slices(chunk)))
     del fit_frame
-    clono = _fit_repertoire_coordinates(model, X_fit, n_components=n_components, space=space, seed=seed, threads=threads)
-    del X_fit
+    clono = _fit_repertoire_coordinates(model, rows, batches, n_components=n_components,
+                                       space=space, seed=seed, threads=threads)
     return _finish_repertoire_space(clono, n_rff=n_rff, n_rff_second=n_rff_second,
-                                   n_eigs=n_eigs, length_scale=length_scale, seed=seed)
+                                   n_eigs=n_eigs, length_scale=length_scale, seed=seed, threads=threads)
 
 
 _SCALER_SCRATCH_BYTES = 128 * 1024**2
 
 
-def _fit_repertoire_coordinates(model, X_fit, *, n_components=None, space="full", seed=0, threads=0):
-    """Fit the existing scaler/PCA using one owned matrix and bounded statistic scratch."""
-    from mir.embedding.presets import get_preset
+def _fit_repertoire_coordinates(model, rows, batches, *, n_components=None, space="full",
+                                seed=0, threads=0):
+    """Gather into one owned matrix, then standardize and fit PCA in place."""
     from sklearn.decomposition import PCA
     from sklearn.preprocessing import StandardScaler
+    from vdjtools.cores import numerical_kernels, require_memory
+
+    from mir.embedding.presets import get_preset
 
     if n_components is None:
         n_components = get_preset(model.species, model.locus).n_components
-    if not X_fit.shape[0]:
+    if not rows:
         raise ValueError('shared clonotype PCA fit needs at least one row')
-    from vdjtools.cores import numerical_kernels
+    width = model.n_features if space == "full" else model.n_prototypes
+    k = min(n_components, rows, width)
+    short = min(rows, width)
+    # Match sklearn's auto choice for truncated dense PCA. Selecting it explicitly
+    # ties the lower memory estimate to the solver that will actually run.
+    randomized = max(rows, width) > 500 and 1 <= k < 0.8 * short and (
+        width > 1000 or rows < 10 * width)
+    if randomized:
+        # Range finder, thin LAPACK factors and sketches (10 oversampling columns).
+        sketch = min(short, k + 10)
+        pca_scratch = 32 * (rows + width) * (k + 10) + 32 * sketch**2
+    else:
+        # Budget full SVD copies and singular vectors for the remaining auto cases.
+        pca_scratch = 8 * rows * width + 32 * short**2
+    scaler_scratch = min(_SCALER_SCRATCH_BYTES, 32 * rows * width)
+    embed_scratch = min(96 * 1024**2, 32 * rows * model.n_features)
+    require_memory(4 * rows * width + max(pca_scratch, scaler_scratch, embed_scratch),
+                   "shared clonotype PCA fit")
+    X_fit = np.empty((rows, width), dtype=np.float32)
+    for indices, part in batches:
+        X_fit[indices] = _embed(model, part, space)
+        del part
     with numerical_kernels(threads):
         scaler = StandardScaler(copy=False)
         # sklearn's mean/variance pass uses float64 scratch arrays; bound them together.
@@ -444,13 +464,13 @@ def _fit_repertoire_coordinates(model, X_fit, *, n_components=None, space="full"
         for start in range(0, X_fit.shape[0], chunk):
             scaler.partial_fit(X_fit[start:start + chunk])
         scaler.transform(X_fit, copy=False)
-        k = min(n_components, *X_fit.shape)
-        pca = PCA(n_components=k, random_state=seed, copy=False).fit(X_fit)
+        pca = PCA(n_components=k, random_state=seed, copy=False,
+                  svd_solver="randomized" if randomized else "auto").fit(X_fit)
     return DensitySpace(model=model, space=space, scaler=scaler, pca=pca)
 
 
 def _finish_repertoire_space(clono, *, n_rff=2048, n_rff_second=128,
-                             n_eigs=None, length_scale=None, seed=0):
+                             n_eigs=None, length_scale=None, seed=0, threads=0):
     """Calibrate the fitted basis after the caller releases its fitting matrix."""
     from mir.ml.bundle import prototype_hash
 
@@ -458,7 +478,7 @@ def _finish_repertoire_space(clono, *, n_rff=2048, n_rff_second=128,
         raise ValueError(f"n_eigs must be in (0, n_rff_second={n_rff_second}], got {n_eigs}")
     model, space, k = clono.model, clono.space, clono.pca.n_components_
     if length_scale is None:
-        length_scale = calibrate_radius(clono, seed=seed)
+        length_scale = calibrate_radius(clono, seed=seed, threads=threads)
     rff = _make_rff(k, n_rff, length_scale, seed)
     rff2 = _make_rff(k, n_rff_second, length_scale, seed + 1) if n_rff_second else None
 
@@ -583,6 +603,7 @@ def sample_embedding(
     blocks: tuple[str, ...] = ("mean", "diversity", "second"),
     coverage: float | None = None,
     missing_mass: str = "none",
+    threads: int = 0,
 ) -> SampleEmbedding:
     """Embed one repertoire into ``Φ(S)`` (mean ‖ diversity ‖ second).
 
@@ -599,6 +620,7 @@ def sample_embedding(
         missing_mass: Estimator for the mass of the never-drawn clonotypes (:func:`missing_mass`):
             ``"none"`` (default — a complete probability measure, ``mass=1``, **bit-identical** to
             pre-3.8 output), ``"turing"`` or ``"chao"``. Only ``.mass`` changes; the blocks do not.
+        threads: Numerical CPU budget for clonotype projection.
 
     Returns:
         A :class:`SampleEmbedding`; ``.vector`` is the concatenated fixed-width tensor.
@@ -621,7 +643,7 @@ def sample_embedding(
         chunk = max(1, min(_RFF_BLOCK, (32 * 1024**2) // width))
         for start in range(0, sample_df.height, chunk):
             end = min(start + chunk, sample_df.height)
-            Z = space.transform_clonotypes(sample_df.slice(start, end - start))
+            Z = space.transform_clonotypes(sample_df.slice(start, end - start), threads=threads)
             if mean is not None:
                 mean += _weighted_rff_mean(space.rff, Z, w[start:end])
             if second:

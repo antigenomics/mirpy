@@ -1,6 +1,6 @@
 """Reference prototype loading for TCREMP embeddings.
 
-Prototype files are generated once by ``mir/resources/prototypes/generate_prototypes.py`` and
+Prototype files are generated once by ``src/mir/resources/prototypes/generate_prototypes.py`` and
 committed to the repository. They are **never** regenerated at build or test time. Each of the nine
 bundled files holds :data:`N_PROTOTYPES` = 10 000 rows of **real** receptors — a uniform random
 sample (fixed ``seed=42``) of germline-resolvable, unique, productive clonotypes from
@@ -86,7 +86,7 @@ def _read_pool(species: str, locus: str) -> pl.DataFrame:
     if not path.exists():
         raise FileNotFoundError(
             f"No prototype file for species={species!r}, locus={locus!r} "
-            f"(expected {path}). Run mir/resources/prototypes/generate_prototypes.py."
+            f"(expected {path}). Run src/mir/resources/prototypes/generate_prototypes.py."
         )
     return pl.read_csv(path, separator="\t", columns=_COLS)
 
@@ -111,7 +111,7 @@ def load_prototypes(species: str, locus: str, n: int | None = None,
                     replicate: int = 0) -> pl.DataFrame:
     """Load prototype clonotypes for TCREMP distance-based embeddings.
 
-    Reads the pre-generated TSV in ``mir/resources/prototypes/`` and returns *n* rows in the fixed
+    Reads the pre-generated TSV in ``src/mir/resources/prototypes/`` and returns *n* rows in the fixed
     generation order, so embeddings are reproducible across calls and machines.
 
     Args:

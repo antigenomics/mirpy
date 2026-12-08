@@ -1,7 +1,7 @@
 """Bake per-locus germline distance matrices for TCREMP embeddings.
 
 Build-time only (needs the ``[build]`` extra: BioPython). Reads
-``mir/resources/gene_library/region_annotations.txt`` and, for every
+``src/mir/resources/gene_library/region_annotations.txt`` and, for every
 ``(species, locus)``, computes pairwise germline distances for four components:
 
 * ``V``    — full V segment AA (``fwr1+cdr1+fwr2+cdr2+fwr3``), used by ``vjcdr3`` mode.
@@ -17,7 +17,7 @@ runtime never needs BioPython or the gene library.
 
 Run::
 
-    python mir/resources/germline_dist/build_germline_dist.py
+    python src/mir/resources/germline_dist/build_germline_dist.py
 """
 
 from __future__ import annotations

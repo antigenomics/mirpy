@@ -4,6 +4,16 @@
    :width: 340
    :alt: mirpy
 
+.. image:: ../assets/workflow-light.svg
+   :alt: mirpy workflow overview: inputs, processing and outputs.
+   :width: 100%
+   :class: only-light
+
+.. image:: ../assets/workflow-dark.svg
+   :alt: mirpy workflow overview: inputs, processing and outputs.
+   :width: 100%
+   :class: only-dark
+
 .. image:: _static/mirpy_dark.png
    :class: only-dark
    :align: center
@@ -212,9 +222,10 @@ Choose your path
 Citing
 ------
 
-Cite this repository. The theory this implements is collected in :doc:`math`, and the derivations
-and recorded benchmark numbers live in the companion analysis repository and
-manuscript appendix.
+For the embedding method, cite Kremlyakova et al., *Journal of Molecular Biology*
+437(15) (2025), 169205. `PubMed <https://pubmed.ncbi.nlm.nih.gov/40368275/>`_ ·
+`DOI <https://doi.org/10.1016/j.jmb.2025.169205>`_. Cite this repository for the
+mirpy implementation. Mathematical foundations are collected in :doc:`math`.
 
 ISALGO LAB Academic and Non-Commercial Research License v1.0.
 See `LICENSE <https://github.com/antigenomics/mirpy/blob/master/LICENSE>`_.

@@ -24,10 +24,10 @@ flag), a consistency report comparing the two is appended as well.
 
 Usage::
 
-    python mir/resources/gene_library/build_gene_library.py           # build both + check
-    python mir/resources/gene_library/build_gene_library.py --olga    # OLGA only
-    python mir/resources/gene_library/build_gene_library.py --imgt    # IMGT only
-    python mir/resources/gene_library/build_gene_library.py --check   # consistency only
+    python src/mir/resources/gene_library/build_gene_library.py           # build both + check
+    python src/mir/resources/gene_library/build_gene_library.py --olga    # OLGA only
+    python src/mir/resources/gene_library/build_gene_library.py --imgt    # IMGT only
+    python src/mir/resources/gene_library/build_gene_library.py --check   # consistency only
 
 Species aliases
 ---------------

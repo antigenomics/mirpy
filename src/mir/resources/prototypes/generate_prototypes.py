@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Generate TCREMP prototype reference files from **arda-annotated real repertoires**.
 
-Populates ``mir/resources/prototypes/`` with one TSV per (species, locus): ``N_PROTOTYPES`` rows
+Populates ``src/mir/resources/prototypes/`` with one TSV per (species, locus): ``N_PROTOTYPES`` rows
 of ``v_call, j_call, junction_aa`` sampled from **productive real reads annotated by arda**
 (``vdjtools.model.data.prepare(..., "functional")`` over the FASTQs of the **private**
 HuggingFace dataset ``isalgo/airr_model_read`` →
@@ -17,7 +17,7 @@ embeddings. Regenerating changes the embedding coordinate system.
 Run (needs the ``[build]`` extra: ``arda-mapper`` + ``ARDA_HOME``; downloads reads from HF)::
 
     ARDA_HOME=/path/to/arda EM_WORK=/scratch/reads \
-        python mir/resources/prototypes/generate_prototypes.py --overwrite
+        python src/mir/resources/prototypes/generate_prototypes.py --overwrite
 """
 
 from __future__ import annotations

@@ -43,7 +43,7 @@ sample. No PCA is fitted unless ``--pca K --locus LOC`` is requested.
 
 .. code-block:: bash
 
-   mir embed clonotypes cohort/*.tsv -o clonotypes.tsv --threads 1
+   mir embed clonotypes cohort/*.tsv -o clonotypes.tsv
    pip install "mirpy-lib[parquet]"
    mir embed clonotypes cohort/*.tsv -o clonotypes.parquet
 
@@ -66,8 +66,8 @@ are retained; a missing locus is a hole, not a zero-valued embedding.
 
 .. code-block:: bash
 
-   mir embed repertoires cohort/*.tsv --save-basis basis -o rff.tsv --threads 1
-   mir embed repertoires control/*.tsv --basis basis -o control_rff.tsv --threads 1
+   mir embed repertoires cohort/*.tsv --save-basis basis -o rff.tsv
+   mir embed repertoires control/*.tsv --basis basis -o control_rff.tsv
 
 ``--basis`` reuses saved ``RepertoireSpace`` models; load only trusted model files.
 Without it, the established seeded clonotype fit is performed one locus at a time,
@@ -75,11 +75,11 @@ reading samples in passes instead of retaining the whole cohort. ``--n-component
 controls that clonotype basis. ``--n-rff`` controls the RFF width (default 1024).
 ``--blocks mean,diversity`` is the default; add ``second`` when needed. All samples
 share the same mapping. Each worker retains one sample and bounded numerical blocks;
-only sample vectors survive the reduction. ``--threads 1`` starts no worker pool.
+only sample vectors survive the reduction. Inner numerical pools are managed automatically.
 Workers write directly into one preallocated columnar output matrix, which Polars
 wraps without a second feature-table copy.
-The library's ``sample_embeddings(..., n_jobs=0)`` and the CLI default use the
-up to 16 allocated cores, capped by the number of samples.
+The library's ``sample_embeddings(..., n_jobs=0)`` and the CLI default use
+allocated physical cores, capped by the number of samples.
 
 ``mir pca`` and optional inline PCA
 -----------------------------------
@@ -93,19 +93,17 @@ rotation stores feature names and the shared basis fingerprint, and refuses a
 mismatch. It is a NumPy artifact with no executable pickle payload.
 
 Application converts bounded row blocks to dense arrays. ``mir pca --threads 0``
-uses up to 16 allocated BLAS cores for fitting and application; a positive value sets an
-explicit budget. Omitting the flag also uses the allocation; two CPUs is only
-an example budget, not a recommended limit. The command owns native thread
+uses allocated physical cores for BLAS for fitting and application; a positive value sets an
+explicit budget. Omitting the flag uses the same automatic budget. The command owns native thread
 configuration, so users need not implement BLAS controls. A ceiling does not
 guarantee CPU occupancy or bound the number of idle OS threads. Inline sample PCA reuses ``mir embed repertoires --threads``
 after the sample workers have joined. The library's ``TablePCA.transform`` takes
-the same ``threads`` convention, with a serial default matching ``TablePCA.fit``.
+the same ``threads`` convention, with an automatic default matching ``TablePCA.fit``.
 
 On Apple Accelerate, the CLI sets the BLAS ceiling from ``--threads`` before
-numerical imports. In Python, call
-``vdjtools.cores.configure_runtime(blas_threads=2)`` before importing NumPy/SciPy
-to select a two-CPU ceiling; use ``threads=2`` for fitting and ``threads=1`` for
-serial phases. The ceiling is fixed after initialization. A conflicting or
+numerical imports. In Python, import ``mir`` before NumPy/SciPy so the library can establish
+the automatic CPU budget. Explicit budgets are optional; they are not a workaround
+for nested numerical pools. The ceiling is fixed after initialization. A conflicting or
 unverified initialized ceiling raises, with instructions to start a fresh process;
 sample workers still use Accelerate's native serial policy. Other BLAS backends
 with runtime controls retain their dynamic per-phase budgets.
@@ -129,8 +127,11 @@ Optional comparison and clonotype PCA
 -------------------------------------
 
 ``mir embed repertoires --mmd FILE`` retains the existing unbiased MMD calculation
-from the mean RFF block and effective sample sizes; it writes one distance table per
-locus. Pairwise distance output is quadratic in sample count and is memory checked.
+from the mean RFF block and effective sample sizes. It writes one distance table per
+locus. Samples with one effective clonotype retain their row and column, with
+``NaN`` for undefined distances. Samples with no clonotypes at that locus are
+absent from its distance table and keep their rows in the repertoire embedding
+table. Pairwise distance output is quadratic in sample count and is memory checked.
 ``mir embed clonotypes --pca K --locus LOC`` retains the existing within-locus
 clonotype PCA option. This opt-in fit requires the clonotype matrix in memory;
 the default clonotype output streams without fitting.
@@ -142,6 +143,8 @@ The repertoire workflow reads and releases one sample per worker and retains onl
 RFF rows and channels. Shared clonotype-basis fitting retains one selected locus
 matrix at a time. Scaler statistics use at most 128 MiB of estimated scratch,
 standardization reuses that matrix, and it is released before radius calibration.
+For wide matrices with a low requested rank, the workspace estimate uses the
+truncated PCA solver's thin factors.
 Native V/J/junction component batches use a 64 MiB component budget; RFF reduction
 uses bounded row batches. SHM evidence and distinct nucleotide clonotypes survive
 the embedding reader's column trimming.
@@ -253,7 +256,7 @@ provide an RFF basis for BCR or the other TCR loci.
 
 Reference fitting accepts separate phase budgets: ``jobs`` for sample workers,
 ``threads`` for BLAS after those workers join. ``threads=1`` preserves serial
-PCA; ``threads=0`` uses up to 16 allocated cores. The shared ``TablePCA.fit`` accepts
+PCA; ``threads=0`` uses allocated physical cores. The shared ``TablePCA.fit`` accepts
 the same fitting-only budget and restores caller BLAS limits afterwards.
 
 ``mir.embedding.reference.build_reference_rotations`` fits repeatable raw-sample
@@ -318,7 +321,7 @@ coverage ``0.8``. See `vdjtools' feature guide
 <https://docs.isalgo.dev/vdjtools/features.html>`_. A rotation refuses a different
 feature identity. Extract with the frozen vocabulary, then apply its rotation::
 
-   vdjtools features samples/*.tsv --coverage 0.8 --threads 1 \
+   vdjtools features samples/*.tsv --coverage 0.8 \
        --feature-vocabulary reference/feature-vocabulary.json -o features.tsv
    vdjtools pca features.tsv --rotation reference/features-pca.npz -o feature_pcs.tsv
 
@@ -399,7 +402,7 @@ Numerical CPU budgets
 ---------------------
 
 Clonotype scaler/PCA fitting, density projection and PCA denoising accept
-``threads=0`` for automatic numerical budgets (up to 16 allocated CPUs),
+``threads=0`` for automatic numerical budgets (allocated physical cores),
 ``1`` for serial work, or an explicit count within the allocation. Automatic
 calls inherit an enclosing numerical phase; sample workers remain serial.
 Reference builds complete sample mapping before numerical fitting.

@@ -7,10 +7,10 @@ import json
 import numpy as np
 import polars as pl
 from vdjtools.signature.cohort import parallel_rows, resolve_sample
-from vdjtools.signature.features import sanitise
 from vdjtools.signature.corpus import TablePCA  # noqa: F401 — public compatibility export
+from vdjtools.signature.features import sanitise
 
-from mir.repertoire import sample_embedding, _fit_repertoire_coordinates, _finish_repertoire_space
+from mir.repertoire import _finish_repertoire_space, _fit_repertoire_coordinates, sample_embedding
 
 
 def embedding_space(models: dict, *, weight: str | None = None) -> str:
@@ -33,14 +33,14 @@ def embedding_space(models: dict, *, weight: str | None = None) -> str:
     return digest.hexdigest()
 
 
-def _frames(sample):
+def _frames(sample, loci):
     frames = resolve_sample(sample)
     if not isinstance(frames, dict):
         frames = {loc: sub for (loc,), sub in frames.group_by('locus')}
-    return {loc: sanitise(df)[0] for loc, df in frames.items()}
+    return {loc: sanitise(df)[0] for loc, df in frames.items() if loc in loci}
 
 
-def fit_sample_spaces(samples, models, *, pca_fit_cap=200_000, seed=0, **kwargs):
+def fit_sample_spaces(samples, models, *, pca_fit_cap=200_000, seed=0, threads=0, **kwargs):
     """Fit the established shared clonotype basis without retaining the input cohort.
 
     Count rows, then read only the exact seeded selection used by
@@ -50,10 +50,25 @@ def fit_sample_spaces(samples, models, *, pca_fit_cap=200_000, seed=0, **kwargs)
     items = list(samples)
     counts = {loc: [] for loc in models}
     for _, sample in items:
-        frames = _frames(sample)
+        frames = _frames(sample, models)
         for loc in models:
             counts[loc].append(frames[loc].height if loc in frames else 0)
         del frames
+    def batches(loc, chunk, sorted_rows, order):
+        offset = 0
+        for (_, sample), count in zip(items, counts[loc]):
+            lo, hi = np.searchsorted(sorted_rows, [offset, offset + count])
+            if hi > lo:
+                frames = _frames(sample, (loc,))
+                df = frames[loc]
+                if df.height != count:
+                    raise ValueError('input changed between basis fitting passes')
+                for start in range(lo, hi, chunk):
+                    end = min(start + chunk, hi)
+                    yield order[start:end], df[(sorted_rows[start:end] - offset).tolist()]
+                del frames, df
+            offset += count
+
     spaces = {}
     for loc, model in models.items():
         total = sum(counts[loc])
@@ -64,33 +79,12 @@ def fit_sample_spaces(samples, models, *, pca_fit_cap=200_000, seed=0, **kwargs)
         # Sorting only the read schedule; restore RNG order before the existing fit.
         order = np.argsort(selected)
         sorted_rows = selected[order]
-        from mir.density import _embed
-        from vdjtools.cores import require_memory
-        coordinate_space = kwargs.get('space', 'full')
-        width = model.n_features if coordinate_space == 'full' else model.n_prototypes
-        require_memory(8 * len(selected) * width + 16 * width**2, 'shared clonotype PCA fit')
-        X = np.empty((len(selected), width), dtype=np.float32)
         chunk = max(1, (32 * 1024**2) // (12 * model.n_features))
-        offset = 0
-        for (_, sample), count in zip(items, counts[loc]):
-            lo, hi = np.searchsorted(sorted_rows, [offset, offset + count])
-            if hi > lo:
-                frames = _frames(sample)
-                df = frames[loc]
-                if df.height != count:
-                    raise ValueError('input changed between basis fitting passes')
-                for start in range(lo, hi, chunk):
-                    end = min(start + chunk, hi)
-                    part = df[(sorted_rows[start:end] - offset).tolist()]
-                    X[order[start:end]] = _embed(model, part, coordinate_space)
-                    del part
-                del frames, df
-            offset += count
-        fit_options = {key: kwargs[key] for key in ('n_components','space','threads') if key in kwargs}
-        clono = _fit_repertoire_coordinates(model, X, seed=seed, **fit_options)
-        del X
+        fit_options = {key: kwargs[key] for key in ('n_components', 'space') if key in kwargs}
+        clono = _fit_repertoire_coordinates(model, len(selected), batches(loc, chunk, sorted_rows, order),
+                                            seed=seed, threads=threads, **fit_options)
         rff_options = {key: value for key,value in kwargs.items() if key not in fit_options}
-        spaces[loc] = _finish_repertoire_space(clono, seed=seed, **rff_options)
+        spaces[loc] = _finish_repertoire_space(clono, seed=seed, threads=threads, **rff_options)
     if not spaces:
         raise ValueError('no coding clonotypes to fit a shared RFF basis')
     return spaces
@@ -145,14 +139,14 @@ def sample_embeddings(samples, spaces: dict, *, weight='log2p1',
 
     def one(indexed):
         row, item = indexed
-        frames = _frames(item[1])
+        frames = _frames(item[1], spaces)
         counts, effective = [], []
         offset = 0
         for loc, sp in spaces.items():
             df = frames.pop(loc, None)
             n = 0 if df is None else df.height
             counts.append(n)
-            emb = sample_embedding(sp, df, weight=weight, blocks=blocks) if n else None
+            emb = sample_embedding(sp, df, weight=weight, blocks=blocks, threads=1) if n else None
             matrix[row, offset:offset+widths[loc]] = emb.vector if emb else np.nan
             offset += widths[loc]
             effective.append(emb.n_eff if emb else np.nan)

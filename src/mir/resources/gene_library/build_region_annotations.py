@@ -22,7 +22,7 @@ assigns to real data, so a prototype/query gene name always resolves (no silent 
 
 Run (needs the ``[build]`` extra: ``arda-mapper`` + ``ARDA_HOME`` pointing at an arda checkout/cache)::
 
-    ARDA_HOME=/path/to/arda python mir/resources/gene_library/build_region_annotations.py
+    ARDA_HOME=/path/to/arda python src/mir/resources/gene_library/build_region_annotations.py
 """
 
 from __future__ import annotations

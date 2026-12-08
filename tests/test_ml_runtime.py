@@ -36,10 +36,11 @@ def test_codec_owns_default_explicit_and_outer_worker_budgets(monkeypatch):
     seen.clear()
     parallel_rows([seqs, seqs], encoder.code, 2)
     assert seen == [(1, 1), (1, 1)]
-    with pytest.raises(ValueError, match='threads'):
-        encoder.code(seqs, threads=3)
-    with pytest.raises(ValueError, match='threads'):
-        parallel_rows([seqs, seqs], lambda rows: encoder.code(rows, threads=2), 2)
+    encoder.code(seqs, threads=3)
+    assert seen[-1] == (2, 1)
+    seen.clear()
+    parallel_rows([seqs, seqs], lambda rows: encoder.code(rows, threads=2), 2)
+    assert seen == [(1, 1), (1, 1)]
     class Broken(torch.nn.Module):
         def forward(self, x):
             assert torch.get_num_threads() == 2
@@ -124,12 +125,12 @@ def test_seeded_fits_serialize_before_seeding(monkeypatch, kind):
         fit(11, epochs=0)
 
 
-def test_torch_auto_saturates_at_eight_and_explicit_budget_is_preserved(monkeypatch):
+def test_torch_auto_uses_resolved_budget_and_explicit_budget_is_preserved(monkeypatch):
     import torch
     from mir.ml.train import _torch_runtime
-    monkeypatch.setattr('vdjtools.cores.available_cores', lambda: 32)
+    monkeypatch.setattr('vdjtools.cores.kernel_threads', lambda threads=0: threads or 20)
     previous = torch.get_num_threads()
-    for request, expected in [(0, 8), (16, 16), (32, 32)]:
+    for request, expected in [(0, 20), (16, 16), (32, 32)]:
         with _torch_runtime(request):
             assert torch.get_num_threads() == expected
         assert torch.get_num_threads() == previous

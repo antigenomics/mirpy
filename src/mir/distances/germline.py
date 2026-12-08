@@ -1,7 +1,7 @@
 """Resource-backed germline distance lookup for TCREMP embeddings.
 
 Loads the per-locus distance matrices baked by
-``mir/resources/germline_dist/build_germline_dist.py`` and gathers, for a batch
+``src/mir/resources/germline_dist/build_germline_dist.py`` and gathers, for a batch
 of query alleles against a fixed set of prototype alleles, the ``(n_query,
 n_proto)`` distance matrix for a component (``V``/``J``/``CDR1``/``CDR2``).
 
@@ -70,7 +70,7 @@ class GermlineDistances:
         if not path.exists():
             raise FileNotFoundError(
                 f"No germline distances for species={species_c!r}, locus={locus_c!r} "
-                f"(expected {path}). Run mir/resources/germline_dist/build_germline_dist.py."
+                f"(expected {path}). Run src/mir/resources/germline_dist/build_germline_dist.py."
             )
         components: dict[str, _Component] = {}
         with np.load(path) as npz:
