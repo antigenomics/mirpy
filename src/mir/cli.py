@@ -260,7 +260,7 @@ def _project_samples(table, *, rotation=None, cohort=None, components=256,
 
 
 def cmd_repertoires(a: argparse.Namespace) -> None:
-    from mir.embedding.table import sample_embeddings, fit_sample_spaces
+    from mir.embedding.table import fit_sample_spaces, sample_embeddings
     from mir.repertoire import RepertoireSpace
 
     _require_productive(a.filter_functional)
@@ -276,8 +276,8 @@ def cmd_repertoires(a: argparse.Namespace) -> None:
         spaces = fit_sample_spaces(items, models, n_rff=a.n_rff,
                                    n_rff_second=a.n_rff_second if 'second' in blocks else 0,
                                    n_components=a.n_components, seed=a.seed, threads=a.threads)
-        for model in models.values():
-            model.threads = 0  # Sample workers resolve their own serial native budget.
+    for space in spaces.values():
+        space.clono.model.threads = 1  # Sample workers already own the outer budget.
     if a.save_basis:
         dest = pathlib.Path(a.save_basis)
         dest.mkdir(parents=True, exist_ok=True)
@@ -285,17 +285,29 @@ def cmd_repertoires(a: argparse.Namespace) -> None:
             space.save(dest / f'{loc}.pkl')
     out = sample_embeddings(items, spaces, weight=a.weight, blocks=blocks, n_jobs=a.threads)
     if a.mmd:
-        from mir.repertoire import SampleEmbedding, mmd_matrix
+        import numpy as np
         from vdjtools.cores import require_memory
+
+        from mir.repertoire import SampleEmbedding, mmd_matrix
         if 'mean' not in blocks:
             raise ValueError('--mmd requires the mean RFF block')
         for loc in spaces:
-            part = out.filter(pl.col(f'present:{loc}') == 1)
+            present, effective = f'present:{loc}', f'n_eff:{loc}'
+            features = [c for c in out.columns if c.startswith(f'phi:{loc}:')]
+            part = out.select('sample_id', present, effective, *features).filter(pl.col(present) == 1)
             require_memory(32 * part.height**2, 'pairwise MMD matrix')
-            means = part.select([c for c in out.columns if c.startswith(f'phi:{loc}:')]).to_numpy()
+            valid = part[effective].to_numpy() > 1
+            estimable = part.filter(valid)
+            means = estimable.select(features).to_numpy()
             embs = [SampleEmbedding(mean=x, diversity=None, second=None, n_eff=n)
-                    for x,n in zip(means,part[f'n_eff:{loc}'])]
-            D = mmd_matrix(embs, unbiased=True)
+                    for x, n in zip(means, estimable[effective])]
+            distances = mmd_matrix(embs, unbiased=True, threads=a.threads) if embs else None
+            if valid.all() and distances is not None:
+                D = distances
+            else:
+                D = np.full((part.height, part.height), np.nan)
+                if distances is not None:
+                    D[np.ix_(valid, valid)] = distances
             ids = part['sample_id'].to_list()
             result = pl.DataFrame({'sample_id':ids}).hstack(pl.from_numpy(D,schema=ids))
             path = pathlib.Path(a.mmd)

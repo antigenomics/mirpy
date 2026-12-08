@@ -12,12 +12,13 @@ from vdjtools.cores import numerical_kernels, numerical_threads, serial_kernels
 
 @pytest.mark.parametrize("serial", [False, True])
 def test_pca_phases_inherit_budget(monkeypatch, serial):
-    from sklearn.decomposition import PCA
-    from mir.embedding.pca import pca_denoise
-    from mir.repertoire import _fit_repertoire_coordinates
-    from mir.cohort import _identity_matrix
-    from mir import density
     from contextlib import nullcontext
+
+    from sklearn.decomposition import PCA
+
+    from mir import density, repertoire
+    from mir.cohort import _identity_matrix
+    from mir.embedding.pca import pca_denoise
     expected = 1 if serial else numerical_threads(0)
     calls = []
     original = PCA.fit
@@ -35,12 +36,17 @@ def test_pca_phases_inherit_budget(monkeypatch, serial):
     X = np.random.default_rng(2).normal(size=(12, 6)).astype(np.float32)
     model = SimpleNamespace(n_features=6)
     frame = pl.DataFrame({'x': range(6)})
-    monkeypatch.setattr(density, '_embed', lambda model, df, space: X[df['x'].to_numpy()].copy())
+    def embed(model, df, space):
+        return X[df['x'].to_numpy()].copy()
+    monkeypatch.setattr(density, '_embed', embed)
+    monkeypatch.setattr(repertoire, '_embed', embed)
     before = numerical_threads(0)
     with numerical_kernels(expected):
         with serial_kernels() if serial else nullcontext():
             assert pca_denoise(X.copy(), 2).shape == (12, 2)
-            clono = _fit_repertoire_coordinates(model, X.copy(), n_components=2)
+            fit_frame = pl.DataFrame({'x': range(len(X))})
+            clono = repertoire._fit_repertoire_coordinates(
+                model, len(X), [(slice(None), fit_frame)], n_components=2)
             assert clono.pca.n_components_ == 2
             means = list(enumerate(X))
             out, fitted = _identity_matrix(means, 12, 2)

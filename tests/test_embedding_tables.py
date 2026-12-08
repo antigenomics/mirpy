@@ -138,3 +138,18 @@ def test_seeded_basis_row_selection_matches_pooled_fit():
                             {'TRB':model},**options)['TRB']
     np.testing.assert_array_equal(got.clono.pca.components_,expected.clono.pca.components_)
     np.testing.assert_array_equal(got.rff.omega,expected.rff.omega)
+
+
+def test_wide_shared_basis_fits_under_a_low_rank_workspace_budget(monkeypatch):
+    from mir.embedding.table import fit_sample_spaces
+    from mir.embedding.tcremp import TCREmp
+
+    model = TCREmp.from_defaults('human', 'TRB', n_prototypes=500, threads=1)
+    frame = pl.DataFrame({'v_call': model._proto_v, 'j_call': model._proto_j,
+                          'junction_aa': model._proto_junction, 'duplicate_count': 1})
+    options = {'n_components': 4, 'n_rff': 8, 'length_scale': 1., 'threads': 1}
+    items = [('one', {'TRB': frame})]
+    expected = fit_sample_spaces(items, {'TRB': model}, **options)['TRB']
+    monkeypatch.setattr('vdjtools.cores.available_memory', lambda: 40 * 1024**2)
+    got = fit_sample_spaces(items, {'TRB': model}, **options)['TRB']
+    np.testing.assert_array_equal(got.clono.pca.components_, expected.clono.pca.components_)

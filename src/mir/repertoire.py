@@ -408,17 +408,11 @@ def fit_repertoire_space(
         fit_frame = cohort_df[rows]
     else:
         fit_frame = cohort_df
-    # One selected fit matrix; native embedding temporaries are bounded by bytes.
-    width = model.n_features if space == "full" else model.n_prototypes
-    from vdjtools.cores import require_memory
-    require_memory(8 * fit_frame.height * width + 16 * width**2, "shared clonotype PCA fit")
-    X_fit = np.empty((fit_frame.height, width), dtype=np.float32)
     chunk = max(1, (32 * 1024**2) // (12 * model.n_features))
-    for start in range(0, fit_frame.height, chunk):
-        X_fit[start:start + chunk] = _embed(model, fit_frame.slice(start, chunk), space)
-    del fit_frame
-    clono = _fit_repertoire_coordinates(model, X_fit, n_components=n_components, space=space, seed=seed, threads=threads)
-    del X_fit
+    batches = ((slice(start, start + chunk), fit_frame.slice(start, chunk))
+               for start in range(0, fit_frame.height, chunk))
+    clono = _fit_repertoire_coordinates(model, fit_frame.height, batches, n_components=n_components,
+                                       space=space, seed=seed, threads=threads)
     return _finish_repertoire_space(clono, n_rff=n_rff, n_rff_second=n_rff_second,
                                    n_eigs=n_eigs, length_scale=length_scale, seed=seed)
 
@@ -426,17 +420,41 @@ def fit_repertoire_space(
 _SCALER_SCRATCH_BYTES = 128 * 1024**2
 
 
-def _fit_repertoire_coordinates(model, X_fit, *, n_components=None, space="full", seed=0, threads=0):
-    """Fit the existing scaler/PCA using one owned matrix and bounded statistic scratch."""
-    from mir.embedding.presets import get_preset
+def _fit_repertoire_coordinates(model, rows, batches, *, n_components=None, space="full",
+                                seed=0, threads=0):
+    """Gather into one owned matrix, then standardize and fit PCA in place."""
     from sklearn.decomposition import PCA
     from sklearn.preprocessing import StandardScaler
+    from vdjtools.cores import numerical_kernels, require_memory
+
+    from mir.embedding.presets import get_preset
 
     if n_components is None:
         n_components = get_preset(model.species, model.locus).n_components
-    if not X_fit.shape[0]:
+    if not rows:
         raise ValueError('shared clonotype PCA fit needs at least one row')
-    from vdjtools.cores import numerical_kernels
+    width = model.n_features if space == "full" else model.n_prototypes
+    k = min(n_components, rows, width)
+    short = min(rows, width)
+    # Match sklearn's auto choice for truncated dense PCA. Selecting it explicitly
+    # ties the lower memory estimate to the solver that will actually run.
+    randomized = max(rows, width) > 500 and 1 <= k < 0.8 * short and (
+        width > 1000 or rows < 10 * width)
+    if randomized:
+        # Range finder, thin LAPACK factors and sketches (10 oversampling columns).
+        sketch = min(short, k + 10)
+        pca_scratch = 32 * (rows + width) * (k + 10) + 32 * sketch**2
+    else:
+        # Budget full SVD copies and singular vectors for the remaining auto cases.
+        pca_scratch = 8 * rows * width + 32 * short**2
+    scaler_scratch = min(_SCALER_SCRATCH_BYTES, 32 * rows * width)
+    embed_scratch = min(96 * 1024**2, 32 * rows * model.n_features)
+    require_memory(4 * rows * width + max(pca_scratch, scaler_scratch, embed_scratch),
+                   "shared clonotype PCA fit")
+    X_fit = np.empty((rows, width), dtype=np.float32)
+    for indices, part in batches:
+        X_fit[indices] = _embed(model, part, space)
+        del part
     with numerical_kernels(threads):
         scaler = StandardScaler(copy=False)
         # sklearn's mean/variance pass uses float64 scratch arrays; bound them together.
@@ -444,8 +462,8 @@ def _fit_repertoire_coordinates(model, X_fit, *, n_components=None, space="full"
         for start in range(0, X_fit.shape[0], chunk):
             scaler.partial_fit(X_fit[start:start + chunk])
         scaler.transform(X_fit, copy=False)
-        k = min(n_components, *X_fit.shape)
-        pca = PCA(n_components=k, random_state=seed, copy=False).fit(X_fit)
+        pca = PCA(n_components=k, random_state=seed, copy=False,
+                  svd_solver="randomized" if randomized else "auto").fit(X_fit)
     return DensitySpace(model=model, space=space, scaler=scaler, pca=pca)
 
 

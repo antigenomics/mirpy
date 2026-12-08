@@ -298,3 +298,24 @@ def test_repertoire_basis_preparation_obeys_serial_cli_budget(tmp_path,monkeypat
     _write(path,TRB)
     main(['embed','repertoires',str(path),'--locus','TRB','--n-prototypes','16',
           '--n-rff','16','--threads','1','-o',str(tmp_path/'rff.tsv')])
+
+
+def test_repertoire_mmd_keeps_single_clone_samples_with_undefined_distances(tmp_path):
+    import numpy as np
+
+    paths = [tmp_path / f'{sid}.tsv' for sid in ('a', 'b', 'singleton', 'empty')]
+    for path, rows in zip(paths[:3], (TRB, TRB[1:], TRB[:1])):
+        _write(path, rows)
+    paths[3].write_text(paths[0].read_text().splitlines()[0] + '\n')
+    rff, mmd = tmp_path / 'rff.tsv', tmp_path / 'mmd.tsv'
+    main(['embed', 'repertoires', *map(str, paths), '--locus', 'TRB',
+          '--n-prototypes', '16', '--n-rff', '16', '--threads', '1',
+          '--mmd', str(mmd), '-o', str(rff)])
+    samples = pl.read_csv(rff, separator='\t')
+    assert samples['n_clonotypes:TRB'].to_list() == [4, 3, 1, 0]
+    distances = pl.read_csv(mmd, separator='\t')
+    assert distances['sample_id'].to_list() == ['a', 'b', 'singleton']
+    matrix = distances.select('a', 'b', 'singleton').to_numpy()
+    assert np.isnan(matrix[2, :]).all() and np.isnan(matrix[:, 2]).all()
+    assert matrix[0, 0] == matrix[1, 1] == 0
+    assert 0 <= matrix[0, 1] == matrix[1, 0] < np.inf
