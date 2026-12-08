@@ -878,12 +878,12 @@ def test_batched_scaler_agrees_and_fit_matrix_is_released_before_calibration(mon
     scaler = StandardScaler().fit(raw)
     expected = PCA(n_components=8,random_state=7).fit(scaler.transform(raw))
     monkeypatch.setattr(rep,'_SCALER_SCRATCH_BYTES',32*raw.shape[1]*3)
-    fit = rep._fit_repertoire_coordinates
+    fit = PCA.fit
     seen = []
-    def capture(m,X,**kwargs):
+    def capture(pca,X,**kwargs):
         seen.append(weakref.ref(X))
-        return fit(m,X,**kwargs)
-    monkeypatch.setattr(rep,'_fit_repertoire_coordinates',capture)
+        return fit(pca,X,**kwargs)
+    monkeypatch.setattr(PCA,'fit',capture)
     def calibrate(space,**kwargs):
         assert seen[-1]() is None
         return 1.0

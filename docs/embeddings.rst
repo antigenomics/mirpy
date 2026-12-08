@@ -127,8 +127,11 @@ Optional comparison and clonotype PCA
 -------------------------------------
 
 ``mir embed repertoires --mmd FILE`` retains the existing unbiased MMD calculation
-from the mean RFF block and effective sample sizes; it writes one distance table per
-locus. Pairwise distance output is quadratic in sample count and is memory checked.
+from the mean RFF block and effective sample sizes. It writes one distance table per
+locus. Samples with one effective clonotype retain their row and column, with
+``NaN`` for undefined distances. Samples with no clonotypes at that locus are
+absent from its distance table and keep their rows in the repertoire embedding
+table. Pairwise distance output is quadratic in sample count and is memory checked.
 ``mir embed clonotypes --pca K --locus LOC`` retains the existing within-locus
 clonotype PCA option. This opt-in fit requires the clonotype matrix in memory;
 the default clonotype output streams without fitting.
@@ -140,6 +143,8 @@ The repertoire workflow reads and releases one sample per worker and retains onl
 RFF rows and channels. Shared clonotype-basis fitting retains one selected locus
 matrix at a time. Scaler statistics use at most 128 MiB of estimated scratch,
 standardization reuses that matrix, and it is released before radius calibration.
+For wide matrices with a low requested rank, the workspace estimate uses the
+truncated PCA solver's thin factors.
 Native V/J/junction component batches use a 64 MiB component budget; RFF reduction
 uses bounded row batches. SHM evidence and distinct nucleotide clonotypes survive
 the embedding reader's column trimming.

@@ -288,7 +288,16 @@ def test_embedding_reader_trims_columns_without_collapsing_nt_clones_or_shm(tmp_
 
 def test_repertoire_basis_preparation_obeys_serial_cli_budget(tmp_path,monkeypatch):
     import mir.embedding.table as tables
+    from mir.density import DensitySpace
+
     original = tables.fit_sample_spaces
+    transform = DensitySpace.transform
+
+    def checked_transform(self, df, *, threads=0):
+        assert threads == 1
+        return transform(self, df, threads=threads)
+
+    monkeypatch.setattr(DensitySpace, 'transform', checked_transform)
     def checked(*args,**kwargs):
         assert kwargs["threads"] == 1
         assert all(model.threads == 1 for model in args[1].values())
@@ -298,3 +307,44 @@ def test_repertoire_basis_preparation_obeys_serial_cli_budget(tmp_path,monkeypat
     _write(path,TRB)
     main(['embed','repertoires',str(path),'--locus','TRB','--n-prototypes','16',
           '--n-rff','16','--threads','1','-o',str(tmp_path/'rff.tsv')])
+
+
+def test_repertoire_cli_caps_an_oversized_thread_request_once(tmp_path):
+    import subprocess
+    import sys
+
+    paths = [tmp_path / 'a.tsv', tmp_path / 'b.tsv']
+    _write(paths[0], TRB)
+    _write(paths[1], TRB[:3])
+    out, mmd = tmp_path / 'rff.tsv', tmp_path / 'mmd.tsv'
+    result = subprocess.run(
+        [sys.executable, '-m', 'mir.cli', 'embed', 'repertoires', *map(str, paths),
+         '--locus', 'TRB', '--n-prototypes', '16', '--n-rff', '16', '--threads', '1000000',
+         '--mmd', str(mmd), '-o', str(out)],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.count('Requested 1000000 threads; available budget') == 1
+    assert pl.read_csv(out, separator='\t')['sample_id'].to_list() == ['a', 'b']
+    assert pl.read_csv(mmd, separator='\t').columns == ['sample_id', 'a', 'b']
+
+
+def test_repertoire_mmd_keeps_single_clone_samples_with_undefined_distances(tmp_path):
+    import numpy as np
+
+    paths = [tmp_path / f'{sid}.tsv' for sid in ('a', 'b', 'singleton', 'empty')]
+    for path, rows in zip(paths[:3], (TRB, TRB[1:], TRB[:1])):
+        _write(path, rows)
+    paths[3].write_text(paths[0].read_text().splitlines()[0] + '\n')
+    rff, mmd = tmp_path / 'rff.tsv', tmp_path / 'mmd.tsv'
+    main(['embed', 'repertoires', *map(str, paths), '--locus', 'TRB',
+          '--n-prototypes', '16', '--n-rff', '16', '--threads', '1',
+          '--mmd', str(mmd), '-o', str(rff)])
+    samples = pl.read_csv(rff, separator='\t')
+    assert samples['n_clonotypes:TRB'].to_list() == [4, 3, 1, 0]
+    distances = pl.read_csv(mmd, separator='\t')
+    assert distances['sample_id'].to_list() == ['a', 'b', 'singleton']
+    matrix = distances.select('a', 'b', 'singleton').to_numpy()
+    assert np.isnan(matrix[2, :]).all() and np.isnan(matrix[:, 2]).all()
+    assert matrix[0, 0] == matrix[1, 1] == 0
+    assert 0 <= matrix[0, 1] == matrix[1, 0] < np.inf

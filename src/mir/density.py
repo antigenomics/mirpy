@@ -342,6 +342,7 @@ def calibrate_radius(
     sample: int = 2000,
     seed: int = 0,
     quantile: float = 0.5,
+    threads: int = 0,
 ) -> float:
     """Radius corresponding to one CDR3 substitution, in *space*'s coordinate system.
 
@@ -358,6 +359,7 @@ def calibrate_radius(
         sample: Number of prototypes to use when ``sample_df`` is ``None``.
         seed: RNG seed for the substitutions.
         quantile: Drift quantile to return (``0.5`` = median).
+        threads: Numerical CPU budget for projection.
 
     Returns:
         The calibrated radius (a positive float).
@@ -374,7 +376,10 @@ def calibrate_radius(
     mutated_df = sample_df.with_columns(
         pl.Series("junction_aa", [_mutate1(s, rng) for s in junc])
     )
-    drift = np.linalg.norm(space.transform(sample_df) - space.transform(mutated_df), axis=1)
+    drift = np.linalg.norm(
+        space.transform(sample_df, threads=threads) - space.transform(mutated_df, threads=threads),
+        axis=1,
+    )
     r = float(np.quantile(drift, quantile))
     if not (r > 0):
         raise ValueError(

@@ -77,9 +77,9 @@ def test_chunked_rff_preserves_mean_second_and_diversity(monkeypatch):
     monkeypatch.setattr(rep,'_RFF_BLOCK',7)
     seen = []
     transform = space.transform_clonotypes
-    def checked(part):
+    def checked(part, *, threads=0):
         seen.append(part.height)
-        return transform(part)
+        return transform(part, threads=threads)
     monkeypatch.setattr(space,'transform_clonotypes',checked)
     got = sample_embedding(space,df)
     assert max(seen) <= 7 and sum(seen) == df.height
