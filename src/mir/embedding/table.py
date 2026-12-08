@@ -40,7 +40,7 @@ def _frames(sample, loci):
     return {loc: sanitise(df)[0] for loc, df in frames.items() if loc in loci}
 
 
-def fit_sample_spaces(samples, models, *, pca_fit_cap=200_000, seed=0, **kwargs):
+def fit_sample_spaces(samples, models, *, pca_fit_cap=200_000, seed=0, threads=0, **kwargs):
     """Fit the established shared clonotype basis without retaining the input cohort.
 
     Count rows, then read only the exact seeded selection used by
@@ -80,11 +80,11 @@ def fit_sample_spaces(samples, models, *, pca_fit_cap=200_000, seed=0, **kwargs)
         order = np.argsort(selected)
         sorted_rows = selected[order]
         chunk = max(1, (32 * 1024**2) // (12 * model.n_features))
-        fit_options = {key: kwargs[key] for key in ('n_components','space','threads') if key in kwargs}
+        fit_options = {key: kwargs[key] for key in ('n_components', 'space') if key in kwargs}
         clono = _fit_repertoire_coordinates(model, len(selected), batches(loc, chunk, sorted_rows, order),
-                                            seed=seed, **fit_options)
+                                            seed=seed, threads=threads, **fit_options)
         rff_options = {key: value for key,value in kwargs.items() if key not in fit_options}
-        spaces[loc] = _finish_repertoire_space(clono, seed=seed, **rff_options)
+        spaces[loc] = _finish_repertoire_space(clono, seed=seed, threads=threads, **rff_options)
     if not spaces:
         raise ValueError('no coding clonotypes to fit a shared RFF basis')
     return spaces
@@ -146,7 +146,7 @@ def sample_embeddings(samples, spaces: dict, *, weight='log2p1',
             df = frames.pop(loc, None)
             n = 0 if df is None else df.height
             counts.append(n)
-            emb = sample_embedding(sp, df, weight=weight, blocks=blocks) if n else None
+            emb = sample_embedding(sp, df, weight=weight, blocks=blocks, threads=1) if n else None
             matrix[row, offset:offset+widths[loc]] = emb.vector if emb else np.nan
             offset += widths[loc]
             effective.append(emb.n_eff if emb else np.nan)

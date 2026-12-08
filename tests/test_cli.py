@@ -288,7 +288,16 @@ def test_embedding_reader_trims_columns_without_collapsing_nt_clones_or_shm(tmp_
 
 def test_repertoire_basis_preparation_obeys_serial_cli_budget(tmp_path,monkeypatch):
     import mir.embedding.table as tables
+    from mir.density import DensitySpace
+
     original = tables.fit_sample_spaces
+    transform = DensitySpace.transform
+
+    def checked_transform(self, df, *, threads=0):
+        assert threads == 1
+        return transform(self, df, threads=threads)
+
+    monkeypatch.setattr(DensitySpace, 'transform', checked_transform)
     def checked(*args,**kwargs):
         assert kwargs["threads"] == 1
         assert all(model.threads == 1 for model in args[1].values())
