@@ -309,6 +309,26 @@ def test_repertoire_basis_preparation_obeys_serial_cli_budget(tmp_path,monkeypat
           '--n-rff','16','--threads','1','-o',str(tmp_path/'rff.tsv')])
 
 
+def test_repertoire_cli_caps_an_oversized_thread_request_once(tmp_path):
+    import subprocess
+    import sys
+
+    paths = [tmp_path / 'a.tsv', tmp_path / 'b.tsv']
+    _write(paths[0], TRB)
+    _write(paths[1], TRB[:3])
+    out, mmd = tmp_path / 'rff.tsv', tmp_path / 'mmd.tsv'
+    result = subprocess.run(
+        [sys.executable, '-m', 'mir.cli', 'embed', 'repertoires', *map(str, paths),
+         '--locus', 'TRB', '--n-prototypes', '16', '--n-rff', '16', '--threads', '1000000',
+         '--mmd', str(mmd), '-o', str(out)],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.count('Requested 1000000 threads; available budget') == 1
+    assert pl.read_csv(out, separator='\t')['sample_id'].to_list() == ['a', 'b']
+    assert pl.read_csv(mmd, separator='\t').columns == ['sample_id', 'a', 'b']
+
+
 def test_repertoire_mmd_keeps_single_clone_samples_with_undefined_distances(tmp_path):
     import numpy as np
 
