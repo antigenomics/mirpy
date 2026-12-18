@@ -40,7 +40,11 @@ license = { text = "ISALGO LAB Academic and Non-Commercial Research License v1.0
 [project.optional-dependencies]
 # Bounded per-clonotype Parquet row-group output; TSV streaming needs no extra.
 parquet = ["pyarrow"]
-# Compatibility alias: VDJmatch is already installed through the core vdjtools dependency.
+# Compatibility alias kept so existing `mirpy-lib[annotate]` pins keep resolving. It is EMPTY
+# and installs nothing. The comment here used to say VDJmatch arrives through vdjtools; that
+# stopped being true in vdjtools 5.10.0 (antigenomics/vdjtools#250), which dropped it as a
+# dependency. mirpy imports vdjmatch nowhere, so nothing is missing -- but anyone reading this
+# alias as "and therefore VDJmatch is present" would be wrong. Install it explicitly if wanted.
 annotate = []
 # Build-time only: regenerate region_annotations.txt (arda) and the baked
 # germline distance matrices (BioPython). Runtime needs neither. arda comes
