@@ -828,15 +828,21 @@ def generate_background(
     Raises:
         ValueError, FileNotFoundError: If the requested source, species or locus is unavailable.
     """
-    from vdjtools.model import generate, load_bundled
+    # NOTE `from vdjtools.model.generate import generate`, not `from vdjtools.model import
+    # generate`. vdjtools 5.12.0 exports the sampler FUNCTION from the package namespace
+    # (antigenomics/vdjtools#249), so the latter stopped yielding the module and
+    # `generate.generate(...)` broke. The submodule path resolves through `sys.modules` and
+    # works on either side of that change, so this needs no version floor.
+    from vdjtools.model import load_bundled
+    from vdjtools.model.generate import generate
 
     source = {"learned": "isalgo", "arda": "isalgo", "olga": "olga-legacy"}.get(source, source)
     threads = kernel_threads(threads)
     if engine is None:
         engine = "native" if source == "isalgo" else "reference"
     model = load_bundled(locus, source=source, organism=species)
-    df = generate.generate(model, n, seed=seed, productive_only=productive_only,
-                           engine=engine, threads=threads)
+    df = generate(model, n, seed=seed, productive_only=productive_only,
+                  engine=engine, threads=threads)
     return df.select(list(_REQUIRED_COLS))
 
 

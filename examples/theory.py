@@ -27,7 +27,8 @@ def _():
         s2_dissimilarity_distance_correlation,
     )
     from mir.embedding.prototypes import load_prototypes
-    from vdjtools.model import generate, load_bundled
+    from vdjtools.model import load_bundled
+    from vdjtools.model.generate import generate
     return (fit_distributions, generate, load_bundled, load_prototypes, np, plt,
             prototype_source_correlation, s2_dissimilarity_distance_correlation, stats)
 
@@ -97,7 +98,7 @@ def _(fit_distributions, np, plt, res, stats):
 @app.cell
 def _(cdr3, generate, load_bundled, load_prototypes, mo, prototype_source_correlation):
     _N = len(cdr3)
-    _model_p = generate.generate(load_bundled("TRB", source="learned"), 2 * _N, seed=42,
+    _model_p = generate(load_bundled("TRB", source="learned"), 2 * _N, seed=42,
                                  productive_only=True)["junction_aa"] \
         .unique(maintain_order=True).to_list()[:_N]
     _query = load_prototypes("human", "TRB", n=_N + 800)["junction_aa"].to_list()[_N:_N + 600]

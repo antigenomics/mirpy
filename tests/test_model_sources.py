@@ -19,7 +19,11 @@ def test_synthetic_defaults_and_explicit_olga():
 
 def test_naive_reference_uses_species_source_and_separate_cache(monkeypatch):
     import vdjtools.model as models
-    from vdjtools.model import generate
+    from importlib import import_module
+
+    # The module, not the package attribute: vdjtools 5.12.0 shadows the
+    # latter with the sampler function (antigenomics/vdjtools#249).
+    generate = import_module('vdjtools.model.generate')
     from mir.repertoire import naive_reference
 
     loaded = []
@@ -51,7 +55,11 @@ def test_naive_reference_uses_species_source_and_separate_cache(monkeypatch):
 
 def test_background_forwards_isalgo_mouse_catalog(monkeypatch):
     import vdjtools.model as models
-    from vdjtools.model import generate
+    from importlib import import_module
+
+    # The module, not the package attribute: vdjtools 5.12.0 shadows the
+    # latter with the sampler function (antigenomics/vdjtools#249).
+    generate = import_module('vdjtools.model.generate')
     from mir.density import generate_background
 
     calls = []
@@ -64,7 +72,11 @@ def test_background_forwards_isalgo_mouse_catalog(monkeypatch):
 
 def test_background_defaults_use_native_for_isalgo_aliases_and_preserve_legacy_streams(monkeypatch):
     import vdjtools.model as models
-    from vdjtools.model import generate
+    from importlib import import_module
+
+    # The module, not the package attribute: vdjtools 5.12.0 shadows the
+    # latter with the sampler function (antigenomics/vdjtools#249).
+    generate = import_module('vdjtools.model.generate')
     from mir.density import generate_background
 
     calls = []
@@ -81,7 +93,11 @@ def test_background_defaults_use_native_for_isalgo_aliases_and_preserve_legacy_s
 
 def test_naive_reference_separates_engines_and_reuses_thread_invariant_draw(monkeypatch):
     import vdjtools.model as models
-    from vdjtools.model import generate
+    from importlib import import_module
+
+    # The module, not the package attribute: vdjtools 5.12.0 shadows the
+    # latter with the sampler function (antigenomics/vdjtools#249).
+    generate = import_module('vdjtools.model.generate')
     from mir.repertoire import naive_reference
 
     calls = []
