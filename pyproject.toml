@@ -64,7 +64,9 @@ bench = ["kneed", "matplotlib", "seaborn", "huggingface_hub", "lifelines"]
 ann = ["pynndescent", "numba>=0.60", "numpy<2.5"]
 # Interactive marimo notebooks (docs/examples).
 examples = ["marimo", "matplotlib", "umap-learn"]
-dev = ["pytest>=8", "pytest-cov", "psutil>=5"]
+# ruff is PINNED: the rule set in [tool.ruff.lint] is declared, but an unpinned ruff can
+# still add findings from a widened default. Bump it together with ci.yml.
+dev = ["ruff==0.17.8", "pytest>=8", "pytest-cov", "psutil>=5"]
 docs = [
   "sphinx>=7.2,<9",
   "pydata-sphinx-theme>=0.15,<1",
@@ -119,9 +121,16 @@ line-length = 100
 target-version = "py311"
 
 [tool.ruff.lint]
+# DECLARED, not inherited -- the same decision arda and vdjtools already wrote down. ruff's
+# default rule set moves between releases: measured here, an unpinned ruff reports 191 findings
+# against 0 under this set, almost all of them I001 (import sorting) and RUF022 (`__all__` not
+# sorted) that no commit of ours caused. A linter whose rules move under you cannot gate
+# anything. Widen it deliberately, and keep the pin in the `dev` extra and in ci.yml in step.
+select = ["E4", "E7", "E9", "F"]
 # Paired short statements (`a = f(); a /= a.sum()`) and `l`/`O` as loop-local scalars are house
-# style; E402 covers the guarded imports in tests that skip before importing torch.
-ignore = ["E702", "E741", "E402"]
+# style; E402 covers the guarded imports in tests that skip before importing torch. E701 is the
+# colon form of the E702 beside it.
+ignore = ["E701", "E702", "E741", "E402"]
 
 [tool.pytest.ini_options]
 markers = [
